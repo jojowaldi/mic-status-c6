@@ -4,10 +4,13 @@ use std::{
   process::{Child, Command, Stdio},
   sync::mpsc::{Receiver, Sender, channel},
   thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 mod music;
+
+// Firmware schaltet LEDs und OLED nach 10 s ohne Daten ab
+const HEARTBEAT: Duration = Duration::from_secs(2);
 
 type Port = Box<dyn serialport::SerialPort>;
 
@@ -104,7 +107,10 @@ fn read_device(mut reader: Port, wpctl_bin: &str, tx: &Sender<Event>) {
 /// Schreibt alle Ereignisse auf den Port. Endet erst, wenn die Verbindung verloren ist.
 fn handle_events(port: &mut Port, wpctl_bin: &str, rx: &Receiver<Event>) -> std::io::Result<()> {
   let mut screen = music::IDLE.to_vec();
+  let mut last_heartbeat = Instant::now();
   send_current_state(port, wpctl_bin)?;
+  // Das Gerät kann noch einen Song von vor dem PC-Neustart anzeigen
+  port.write_all(&screen)?;
   for event in rx {
     match event {
       Event::Mic => send_current_state(port, wpctl_bin)?,
@@ -118,7 +124,13 @@ fn handle_events(port: &mut Port, wpctl_bin: &str, rx: &Receiver<Event>) -> std:
         send_current_state(port, wpctl_bin)?;
         port.write_all(&screen)?;
       }
-      Event::Tick => {}
+      // Kommt durch den Lese-Timeout mindestens alle 500 ms
+      Event::Tick => {
+        if last_heartbeat.elapsed() >= HEARTBEAT {
+          last_heartbeat = Instant::now();
+          port.write_all(b"H")?;
+        }
+      }
       Event::Lost(reason) => return Err(std::io::Error::other(reason)),
     }
   }

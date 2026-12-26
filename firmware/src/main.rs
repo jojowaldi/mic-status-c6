@@ -40,6 +40,7 @@ const MAX_WIDTH: usize = 1024;
 const TITLE_PAGES: usize = 3;
 const ARTIST_PAGES: usize = 2;
 const MAX_PACKET: usize = HEADER + COVER + MAX_WIDTH * (TITLE_PAGES + ARTIST_PAGES);
+const HOST_TIMEOUT: Duration = Duration::from_secs(10); // Daemon meldet sich alle 2 s
 const RX_TIMEOUT: Duration = Duration::from_millis(200);
 
 const TEXT_X: usize = 66;
@@ -264,9 +265,6 @@ fn main() -> ! {
   let color_unmuted = RGB8::new(0, 255, 0); // Grün: Mikrofon Aktiv
   let color_off = RGB8::new(0, 0, 0);
 
-  // Initialfarbe setzen (Blau)
-  let _ = led.write(brightness([color_wait].into_iter(), BRIGHTNESS));
-
   // Externe RGB-LED, Reihenfolge Rot, Grün, Blau
   let rgb_config = OutputConfig::default().with_drive_strength(DriveStrength::_5mA);
   let mut rgb = [
@@ -274,7 +272,12 @@ fn main() -> ! {
     Output::new(peripherals.GPIO2, Level::Low, rgb_config),
     Output::new(peripherals.GPIO18, Level::Low, rgb_config),
   ];
-  set_rgb(&mut rgb, color_wait);
+  let mut color = color_wait;
+  let mut shown_color = None;
+
+  // Ohne Lebenszeichen vom Host (PC aus oder im Standby) LEDs und OLED abschalten
+  let mut last_rx = Instant::now();
+  let mut asleep = false;
 
   // 'R' (Ready): Host soll Mic-Status und Musik (erneut) senden
   let _ = usb_serial.write_byte_nb(b'R');
@@ -285,6 +288,7 @@ fn main() -> ! {
     wdt0.feed();
 
     while let Ok(byte) = usb_serial.read_byte() {
+      last_rx = Instant::now();
       match byte {
         b'M' | b'U' => {
           let new = Some(byte == b'M');
@@ -304,21 +308,31 @@ fn main() -> ! {
         _ => {}
       }
 
-      let target_color = match byte {
-        b'M' => Some(color_muted),
-        b'U' => Some(color_unmuted),
-        b'O' => Some(color_off),
-        _ => None,
+      color = match byte {
+        b'M' => color_muted,
+        b'U' => color_unmuted,
+        b'O' => color_off,
+        _ => color,
       };
+    }
 
-      if let Some(c) = target_color {
-        let _ = led.write(brightness([c].into_iter(), BRIGHTNESS));
-        set_rgb(&mut rgb, c);
-      }
+    let host_gone = last_rx.elapsed() > HOST_TIMEOUT;
+    if host_gone != asleep {
+      asleep = host_gone;
+      let power = if asleep { 0xAE } else { 0xAF }; // Display aus/an, Bildinhalt bleibt erhalten
+      let _ = i2c.write(OLED_ADDR, &[0x00, power]);
+    }
+
+    let target_color = if asleep { color_off } else { color };
+    if shown_color != Some(target_color) {
+      shown_color = Some(target_color);
+      let _ = led.write(brightness([target_color].into_iter(), BRIGHTNESS));
+      set_rgb(&mut rgb, target_color);
     }
 
     for button in &mut buttons {
-      if button.pressed() {
+      // Ohne Host nicht senden: der Druck käme sonst erst nach dem nächsten PC-Start an
+      if button.pressed() && !asleep {
         // Fehler ignorieren: ohne verbundenen Host läuft der TX-Puffer voll
         let _ = usb_serial.write_byte_nb(button.command);
         let _ = usb_serial.flush_tx_nb();
@@ -331,7 +345,7 @@ fn main() -> ! {
       .saturating_sub(SCROLL_PAUSE_MS)
       / SCROLL_STEP_MS) as usize;
     let scrolling = song.is_some_and(|(title, artist)| title.max(artist) > TEXT_WIDTH);
-    if redraw || (scrolling && step != last_step) {
+    if !asleep && (redraw || (scrolling && step != last_step)) {
       last_step = step;
       if redraw {
         frame.fill(0);

@@ -35,6 +35,9 @@ mic-status-c6/
 | `'M'` | Mikrofon Stummgeschaltet (`[MUTED]`) | **Rot** (`255, 0, 0`) |
 | `'U'` | Mikrofon Aktiv (Unmuted) | **Grün** (`0, 255, 0`) |
 | `'O'` | Aus | **Aus** (`0, 0, 0`) |
+| `'H'` | Lebenszeichen, alle 2 s | unverändert |
+
+Kommen 10 s lang keine Daten vom Daemon (PC aus oder im Standby), schaltet die Firmware LEDs und OLED ab. Beim nächsten Byte gehen sie wieder an. Tastendrücke in dieser Zeit werden verworfen.
 
 Eine externe 4-Pin-RGB-LED (gemeinsame Kathode an **GND**, je Farbe ein Widerstand mit 220 bis 330 Ω) zeigt dieselben Farben.
 
@@ -105,7 +108,7 @@ cd firmware
 cargo run --release
 ```
 
-`espflash` kompiliert den `no_std`-Code für RISC-V und flasht ihn direkt über `/dev/ttyACM0`. Direkt nach dem Flashen leuchtet die Onboard-LED **blau** (Wartezustand).
+`espflash` kompiliert den `no_std`-Code für RISC-V und flasht ihn direkt über `/dev/ttyACM0`. Direkt nach dem Flashen leuchtet die Onboard-LED **blau** (Wartezustand, ohne Daemon höchstens 10 s).
 
 ### 2. NixOS-Modul einbinden
 
