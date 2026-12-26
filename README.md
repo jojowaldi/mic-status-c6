@@ -16,7 +16,7 @@ mic-status-c6/
 │   ├── build.rs               # Linker-Skript (-Tlinkall.x)
 │   ├── Cargo.toml             # ESP32-C6 Dependencies & MCU-Optimierungsprofile
 │   └── src/
-│       └── main.rs            # WS2812 LED (GPIO 8), OLED (GPIO 6/7), Taster (GPIO 0/1/19/20), UsbSerialJtag & Watchdog
+│       └── main.rs            # WS2812 LED (GPIO 8), RGB-LED (GPIO 2/3/18), OLED (GPIO 6/7), Taster (GPIO 0/1/19/20), UsbSerialJtag & Watchdog
 └── host-daemon/               # Linux-Daemon (überwacht PipeWire & sendet per USB)
     ├── Cargo.toml
     ├── Cargo.lock
@@ -36,20 +36,25 @@ mic-status-c6/
 | `'U'` | Mikrofon Aktiv (Unmuted) | **Grün** (`0, 255, 0`) |
 | `'O'` | Aus | **Aus** (`0, 0, 0`) |
 
+Eine externe 4-Pin-RGB-LED (gemeinsame Kathode an **GND**, je Farbe ein Widerstand mit 220 bis 330 Ω) zeigt dieselben Farben.
+
 ## Pinbelegung (ESP32-C6 Super Mini)
 
 | GPIO | Funktion |
 | :--- | :--- |
 | 0 | Taster Play/Pause |
 | 1 | Taster nächster Titel |
+| 2 | RGB-LED Grün |
+| 3 | RGB-LED Rot |
 | 6 | OLED SDA |
 | 7 | OLED SCL |
 | 8 | WS2812-LED (onboard) |
 | 12, 13 | USB, nicht verwenden |
+| 18 | RGB-LED Blau |
 | 19 | Taster Mikrofon stumm/aktiv |
 | 20 | Taster vorheriger Titel |
 
-Frei: 2, 3, 14, 18, 21, 22, 23. Eingeschränkt nutzbar: 4, 5, 9, 15 (Strapping-Pins) und 16, 17 (UART0).
+Frei: 14, 21, 22, 23. Eingeschränkt nutzbar: 4, 5, 9, 15 (Strapping-Pins) und 16, 17 (UART0).
 
 ## Taster
 

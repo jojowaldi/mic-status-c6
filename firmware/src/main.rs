@@ -10,7 +10,7 @@ use esp_hal::{
   Blocking,
   clock::CpuClock,
   delay::Delay,
-  gpio::{Input, InputConfig, InputPin, Pull},
+  gpio::{DriveStrength, Input, InputConfig, InputPin, Level, Output, OutputConfig, Pull},
   i2c::master::{Config as I2cConfig, I2c},
   main,
   rmt::Rmt,
@@ -72,6 +72,13 @@ static mut PACKET: [u8; MAX_PACKET] = [0; MAX_PACKET];
 static mut FRAME: [u8; 1024] = [0; 1024];
 
 type Usb = UsbSerialJtag<'static, Blocking>;
+
+/// Externe RGB-LED (gemeinsame Kathode): je Farbe nur an oder aus.
+fn set_rgb(pins: &mut [Output<'_>; 3], color: RGB8) {
+  for (pin, value) in pins.iter_mut().zip([color.r, color.g, color.b]) {
+    pin.set_level(if value > 0 { Level::High } else { Level::Low });
+  }
+}
 
 struct Button {
   input: Input<'static>,
@@ -260,6 +267,15 @@ fn main() -> ! {
   // Initialfarbe setzen (Blau)
   let _ = led.write(brightness([color_wait].into_iter(), BRIGHTNESS));
 
+  // Externe RGB-LED, Reihenfolge Rot, Grün, Blau
+  let rgb_config = OutputConfig::default().with_drive_strength(DriveStrength::_5mA);
+  let mut rgb = [
+    Output::new(peripherals.GPIO3, Level::Low, rgb_config),
+    Output::new(peripherals.GPIO2, Level::Low, rgb_config),
+    Output::new(peripherals.GPIO18, Level::Low, rgb_config),
+  ];
+  set_rgb(&mut rgb, color_wait);
+
   // 'R' (Ready): Host soll Mic-Status und Musik (erneut) senden
   let _ = usb_serial.write_byte_nb(b'R');
   let _ = usb_serial.flush_tx_nb();
@@ -297,6 +313,7 @@ fn main() -> ! {
 
       if let Some(c) = target_color {
         let _ = led.write(brightness([c].into_iter(), BRIGHTNESS));
+        set_rgb(&mut rgb, c);
       }
     }
 
