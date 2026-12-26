@@ -16,12 +16,13 @@ mic-status-c6/
 │   ├── build.rs               # Linker-Skript (-Tlinkall.x)
 │   ├── Cargo.toml             # ESP32-C6 Dependencies & MCU-Optimierungsprofile
 │   └── src/
-│       └── main.rs            # RMT WS2812 LED (GPIO 8), UsbSerialJtag & TIMG0 Watchdog
+│       └── main.rs            # WS2812 LED (GPIO 8), OLED (GPIO 6/7), Taster (GPIO 0/1/19/20), UsbSerialJtag & Watchdog
 └── host-daemon/               # Linux-Daemon (überwacht PipeWire & sendet per USB)
     ├── Cargo.toml
     ├── Cargo.lock
     └── src/
-        └── main.rs
+        ├── main.rs            # Serielle Verbindung, Mic-Status
+        └── music.rs           # MPRIS-Abfrage, Rendern für das OLED
 ```
 
 ---
@@ -35,9 +36,52 @@ mic-status-c6/
 | `'U'` | Mikrofon Aktiv (Unmuted) | **Grün** (`0, 255, 0`) |
 | `'O'` | Aus | **Aus** (`0, 0, 0`) |
 
-## Mute-Taster (GPIO 19)
+## Pinbelegung (ESP32-C6 Super Mini)
 
-Taster zwischen **GPIO 19** und **GND** (interner Pull-up, 20 ms Entprellung). Bei Druck sendet die Firmware `'T'` an den Host; der Daemon führt `wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle` aus, die LED folgt über `pactl subscribe`. Ohne laufenden Daemon hat der Taster keine Wirkung.
+| GPIO | Funktion |
+| :--- | :--- |
+| 0 | Taster Play/Pause |
+| 1 | Taster nächster Titel |
+| 6 | OLED SDA |
+| 7 | OLED SCL |
+| 8 | WS2812-LED (onboard) |
+| 12, 13 | USB, nicht verwenden |
+| 19 | Taster Mikrofon stumm/aktiv |
+| 20 | Taster vorheriger Titel |
+
+Frei: 2, 3, 14, 18, 21, 22, 23. Eingeschränkt nutzbar: 4, 5, 9, 15 (Strapping-Pins) und 16, 17 (UART0).
+
+## Taster
+
+Jeder Taster liegt zwischen seinem GPIO und **GND** (interner Pull-up, 20 ms Entprellung). Bei Druck sendet die Firmware ein Byte, der Daemon führt den Befehl aus. Ohne laufenden Daemon haben die Taster keine Wirkung.
+
+| GPIO | Byte | Befehl |
+| :--- | :--- | :--- |
+| 19 | `'T'` | `wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle`, die LED folgt über `pactl subscribe` |
+| 20 | `'<'` | `playerctl previous` |
+| 0 | `'P'` | `playerctl play-pause` |
+| 1 | `'>'` | `playerctl next` |
+
+Die Musik-Taster steuern den angezeigten Player. Ist der zuletzt per Taster gesteuerte Player pausiert, hat er Vorrang, auch wenn nebenher ein Video läuft.
+
+## OLED (128x64, SSD1306, I2C `0x3C`)
+
+| OLED | ESP32-C6 |
+| :--- | :--- |
+| VCC | 3V3 |
+| GND | GND |
+| SDA | GPIO 6 |
+| SCL | GPIO 7 |
+
+Spielt ein MPRIS-Player, zeigt das OLED Cover, Titel, Artist und unten rechts ein kleines Mic-Symbol (bei Mute durchgestrichen). Zu lange Texte laufen als Laufschrift. Spielen mehrere Player, haben Musik-Apps Vorrang vor Browsern. Spielt nichts, erscheint nur ein großes Mic-Symbol. Ohne OLED funktionieren LED und Taster weiter.
+
+Der Daemon rendert Texte und Cover auf dem PC (`playerctl`, `pango-view`, `magick`, `curl`, Noto-Schriften aus dem Flake). `http(s)`-Cover lädt er dafür von der URL, die der Player meldet.
+
+| Byte | Richtung | Bedeutung |
+| :--- | :--- | :--- |
+| `'F'` + Paket | Host an Gerät | Neuer Song: Breite Titel und Breite Artist (je `u16` LE, 1 bis 1024), Cover (64x64), Titel (24 px hoch), Artist (16 px hoch), alle im SSD1306-Page-Format |
+| `'I'` | Host an Gerät | Keine Musik |
+| `'R'` | Gerät an Host | Firmware gestartet, Host sendet Mic-Status und Musik erneut |
 
 > **Hinweis zu GRB / RGB**: `esp-hal-smartled` sendet standardmäßig im `GRB`-Protokoll. Falls dein C6 Super Mini Board `RGB` erwartet und Rot/Grün vertauscht sind, tausche die ersten beiden Werte in `RGB8::new(...)` in `firmware/src/main.rs`.
 
