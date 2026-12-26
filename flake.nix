@@ -20,6 +20,23 @@
         targets = [ "riscv32imac-unknown-none-elf" ];
       };
 
+      # Nur diese Schriften: Systemschriften würden farbige Emoji liefern, auf 1 Bit unlesbar
+      oledFonts = pkgs.writeText "oled-fonts.conf" ''
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+        <fontconfig>
+          <dir>${pkgs.noto-fonts}/share/fonts</dir>
+          <dir>${pkgs.noto-fonts-cjk-sans}/share/fonts</dir>
+          <dir>${pkgs.noto-fonts-monochrome-emoji}/share/fonts</dir>
+          <!-- Pango wählt sonst z. B. für Arabisch das zu hohe Nastaliq -->
+          <selectfont><rejectfont>
+            <glob>*Serif*</glob>
+            <glob>*Nastaliq*</glob>
+          </rejectfont></selectfont>
+          <cachedir prefix="xdg">fontconfig</cachedir>
+        </fontconfig>
+      '';
+
       mic-led-daemon = pkgs.rustPlatform.buildRustPackage {
         pname = "mic-led-daemon";
         version = "0.1.0";
@@ -31,7 +48,12 @@
         postInstall = ''
           wrapProgram $out/bin/mic-led-daemon \
             --set WPCTL_BIN "${pkgs.wireplumber}/bin/wpctl" \
-            --set PACTL_BIN "${pkgs.pulseaudio}/bin/pactl"
+            --set PACTL_BIN "${pkgs.pulseaudio}/bin/pactl" \
+            --set PLAYERCTL_BIN "${pkgs.playerctl}/bin/playerctl" \
+            --set MAGICK_BIN "${pkgs.imagemagick}/bin/magick" \
+            --set CURL_BIN "${pkgs.curl.bin}/bin/curl" \
+            --set PANGO_VIEW_BIN "${pkgs.pango.bin}/bin/pango-view" \
+            --set FONTCONFIG_FILE "${oledFonts}"
         '';
       };
     in
